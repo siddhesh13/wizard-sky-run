@@ -4,7 +4,7 @@ import {
   PoseLandmarker
 } from "@mediapipe/tasks-vision"
 
-export default function VisionInput({ engine }) {
+export default function VisionInput({ engine, enabled = true }) {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const poseRef = useRef(null)
@@ -167,7 +167,7 @@ export default function VisionInput({ engine }) {
           .forEach(track => track.stop())
       }
     }
-  }, [engine])
+  }, [engine, enabled])
 
  return (
   <>

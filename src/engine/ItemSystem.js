@@ -1,4 +1,3 @@
-
 import { getRandomItem } from "../data/itemCatalog"
 
 let nextItemId = 1
@@ -55,6 +54,7 @@ function createItem(state) {
 
     laneIndex,
     z: SPAWN_CONFIG.spawnZ,
+    previousZ: SPAWN_CONFIG.spawnZ,
 
     x: 0,
     y: SPAWN_CONFIG.itemY,
@@ -80,10 +80,7 @@ export const ItemSystem = {
   update(state, delta) {
     const { world, meta, items } = state
 
-    // --------------------------------
-    // 1. Spawn new items
-    // --------------------------------
-
+    // 1. Spawn new items.
     const spawnInterval = getSpawnInterval(
       world.speed,
       world.baseSpeed
@@ -91,24 +88,21 @@ export const ItemSystem = {
 
     if (meta.timeElapsed - meta.lastItemSpawn >= spawnInterval) {
       meta.lastItemSpawn = meta.timeElapsed
-
-      const newItem = createItem(state)
-
-      items.push(newItem)
+      items.push(createItem(state))
     }
 
-    // --------------------------------
-    // 2. Move items towards the player
-    // --------------------------------
-
+    // 2. Preserve the previous position before advancing each item.
+    // CollisionSystem uses this interval for swept collision detection,
+    // preventing fast items from jumping past the player between frames.
     for (const item of items) {
+      item.previousZ = Number.isFinite(item.z)
+        ? item.z
+        : SPAWN_CONFIG.spawnZ
+
       item.z += world.speed * delta
     }
 
-    // --------------------------------
-    // 3. Remove items that passed the player
-    // --------------------------------
-
+    // 3. Remove items only after they have passed the collision region.
     state.items = items.filter(
       item => item.z < SPAWN_CONFIG.removeZ
     )

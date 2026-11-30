@@ -34,53 +34,84 @@ export class GameEngine {
       return
     }
 
-    // Update game time and distance
-    this.state.meta.timeElapsed += delta
+    // Prevent invalid or unusually large frame deltas.
+    const safeDelta = Math.max(0, Math.min(delta, 0.1))
 
-    this.state.world.distanceTraveled +=
-      this.state.world.speed * delta
+    if (safeDelta === 0) return
 
-    // Gradually increase game speed
+    const game = this.state.game
+    const meta = this.state.meta
     const world = this.state.world
 
+    // Simulate only the time remaining in the challenge.
+    const stepDelta = Math.min(
+      safeDelta,
+      game.timeRemaining
+    )
+
+    if (stepDelta <= 0) {
+      game.timeRemaining = 0
+      this.finishGame()
+      return
+    }
+
+    // Update challenge timer and elapsed time.
+    game.timeRemaining = Math.max(
+      0,
+      game.timeRemaining - stepDelta
+    )
+
+    meta.timeElapsed += stepDelta
+
+    // Update world distance.
+    world.distanceTraveled += world.speed * stepDelta
+
+    // Gradually increase game speed.
     if (world.speed < world.maxSpeed) {
       world.speed = Math.min(
         world.maxSpeed,
-        world.speed + 2 * delta
+        world.speed + 2 * stepDelta
       )
     }
 
-    // Update all game systems
+    // Update game systems.
     for (const system of this.systems) {
-      system.update(this.state, delta)
+      system.update(this.state, stepDelta)
 
-      // Stop processing if a system ends the game
       if (this.state.status !== "PLAYING") {
         break
       }
     }
 
-    // Check game-over condition
-    if (this.state.game.lives <= 0) {
-      this.state.status = "GAME_OVER"
-      this.isRunning = false
-      return
-    }
+    // A successful XP target takes priority if reached
+    // during the final simulation step.
+    if (this.state.score.value >= game.xpTarget) {
+      this.state.score.value = game.xpTarget
+      meta.completionTime = Number(
+        meta.timeElapsed.toFixed(3)
+      )
 
-    // Check win condition
-    if (
-      this.state.score.healthyCollected >=
-      this.state.game.healthyTarget
-    ) {
       this.state.status = "WIN"
       this.isRunning = false
       return
     }
 
-    // Handle other terminal states
+    // Challenge failed when time runs out.
+    if (game.timeRemaining <= 0) {
+      game.timeRemaining = 0
+      this.finishGame()
+      return
+    }
+
+    // Handle other terminal states.
     if (this.state.status !== "PLAYING") {
       this.isRunning = false
     }
+  }
+
+  finishGame() {
+    this.state.status = "GAME_OVER"
+    this.isRunning = false
   }
 
   getState() {

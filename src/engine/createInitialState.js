@@ -1,11 +1,16 @@
-
 import { GAME_CONFIG } from "../data/itemCatalog"
+import { DEFAULT_CHARACTER_ID } from "../characters/characterConfig"
 
 export function createInitialState() {
+  const durationSeconds = 60
+  const xpTarget = 1000
+
   return {
     status: "START",
 
     playerName: "WizardRunner",
+    characterId: DEFAULT_CHARACTER_ID,
+    controlMode: "keyboard",
 
     player: {
       laneIndex: 0,
@@ -28,11 +33,11 @@ export function createInitialState() {
       distanceTraveled: 0
     },
 
-    // New V2 collectible objects
     items: [],
-
-    // Existing obstacles retained temporarily
     obstacles: [],
+
+    // CollisionSystem appends short-lived visual feedback events here.
+    effects: [],
 
     score: {
       value: 0,
@@ -40,20 +45,23 @@ export function createInitialState() {
       healthyCollected: 0,
       unhealthyHits: 0,
       currentStreak: 0,
-      bestStreak: 0
+      bestStreak: 0,
+      streakBonusXp: 0
     },
 
     game: {
-      lives: GAME_CONFIG.startingLives,
-      startingLives: GAME_CONFIG.startingLives,
-      healthyTarget: GAME_CONFIG.healthyTarget
+      durationSeconds,
+      timeRemaining: durationSeconds,
+      xpTarget
     },
 
     meta: {
       timeElapsed: 0,
+      completionTime: null,
       lastObstacleSpawn: 0,
       lastItemSpawn: 0,
-      lastItemLane: null
+      lastItemLane: null,
+      nextEffectId: 1
     }
   }
 }

@@ -1,119 +1,139 @@
-
 import { GAME_CONFIG } from "../data/itemCatalog"
+
+function clampXP(value) {
+  return Math.max(0, Math.min(value, GAME_CONFIG.xpTarget))
+}
+
+function emitCollectionEffect(state, item, kind, details = {}) {
+  const meta = state.meta
+  const id = meta.nextEffectId ?? 1
+  meta.nextEffectId = id + 1
+
+  const laneX = state.world.lanePositions[item.laneIndex + 1] ?? state.player.positionX
+
+  state.effects ??= []
+  state.effects.push({
+    id,
+    kind,
+    x: laneX,
+    y: (item.y ?? 1) + 0.25,
+    z: item.z,
+    label: details.label ?? "",
+    bonusLabel: details.bonusLabel ?? "",
+    streak: details.streak ?? 0,
+  })
+
+  if (state.effects.length > 30) {
+    state.effects.splice(0, state.effects.length - 30)
+  }
+}
+
+function collectHealthyItem(state, item) {
+  const score = state.score
+  const previousXP = score.value
+  const points = item.points ?? GAME_CONFIG.healthyItemXp
+
+  score.value = clampXP(score.value + points)
+  score.healthyCollected += 1
+  score.currentStreak += 1
+  score.bestStreak = Math.max(score.bestStreak, score.currentStreak)
+
+  const bonus = GAME_CONFIG.streakBonuses[score.currentStreak] ?? 0
+  if (bonus > 0) {
+    score.value = clampXP(score.value + bonus)
+    score.streakBonusXp = (score.streakBonusXp ?? 0) + bonus
+  }
+
+  const gainedXP = score.value - previousXP
+  emitCollectionEffect(state, item, "healthy", {
+    label: `+${gainedXP} XP`,
+    bonusLabel: bonus > 0 ? `+${bonus} BONUS` : "",
+    streak: score.currentStreak,
+  })
+}
+
+function collectUnhealthyItem(state, item) {
+  const score = state.score
+  const previousXP = score.value
+  const penalty = item.penalty ?? GAME_CONFIG.unhealthyItemPenalty
+
+  score.value = clampXP(score.value - penalty)
+  score.unhealthyHits += 1
+  score.currentStreak = 0
+
+  emitCollectionEffect(state, item, "unhealthy", {
+    label: `-${previousXP - score.value} XP`,
+  })
+}
+
+function overlapsOnAxis(aMin, aMax, bMin, bMax) {
+  return aMax >= bMin && aMin <= bMax
+}
+
+// Items and the player share the same logical lane IDs: -1, 0, +1.
+// Do not compare rendered world-space X values here. The character is eased
+// between lane centres, while the item is placed directly at its lane centre.
+// Comparing floats made side-lane collection timing dependent on interpolation.
+function isSameLogicalLane(player, item) {
+  return player.targetLane === item.laneIndex
+}
+
+// Swept depth collision prevents fast-moving items from passing between frames.
+function didCrossPlayerDepth(item, player) {
+  const halfDepth = ((player.depth ?? 1) + (item.depth ?? 1)) / 2
+  const previousZ = Number.isFinite(item.previousZ) ? item.previousZ : item.z
+
+  return overlapsOnAxis(
+    Math.min(previousZ, item.z),
+    Math.max(previousZ, item.z),
+    -halfDepth,
+    halfDepth
+  )
+}
+
+function overlapsPlayerVertically(player, item) {
+  const playerMinY = player.y
+  const playerMaxY = player.y + (player.height ?? 2)
+  const itemY = item.y ?? 1
+  const halfHeight = (item.height ?? 1) / 2
+
+  return overlapsOnAxis(
+    playerMinY,
+    playerMaxY,
+    itemY - halfHeight,
+    itemY + halfHeight
+  )
+}
 
 export const CollisionSystem = {
   update(state) {
     const player = state.player
-    const world = state.world
-
-    // --------------------------------
-    // 1. Check collectible item collisions
-    // --------------------------------
-
     const remainingItems = []
 
     for (const item of state.items) {
-      const itemX = world.lanePositions[item.laneIndex + 1]
-
-      if (itemX === undefined) {
+      const validCategory = item.category === "healthy" || item.category === "unhealthy"
+      if (!validCategory) {
         remainingItems.push(item)
         continue
       }
 
-      // Horizontal collision
-      const sameLane =
-        Math.abs(player.positionX - itemX) <
-        (player.width + (item.width ?? 1)) / 2
-
-      // Depth collision
-      const closeInZ =
-        Math.abs(item.z) <
-        (player.depth + (item.depth ?? 1)) / 2
-
-      // Vertical collision
-      const playerMinY = player.y
-      const playerMaxY = player.y + player.height
-
-      const itemY = item.y ?? 1
-      const itemHeight = item.height ?? 1
-
-      const itemMinY = itemY - itemHeight / 2
-      const itemMaxY = itemY + itemHeight / 2
-
-      const verticalOverlap =
-        playerMaxY > itemMinY &&
-        playerMinY < itemMaxY
-
       const collided =
-        sameLane && closeInZ && verticalOverlap
+        isSameLogicalLane(player, item) &&
+        didCrossPlayerDepth(item, player) &&
+        overlapsPlayerVertically(player, item)
 
       if (!collided) {
         remainingItems.push(item)
         continue
       }
 
-      // --------------------------------
-      // 2. Healthy item collection
-      // --------------------------------
-
       if (item.category === "healthy") {
-        const points = item.points ?? GAME_CONFIG.healthyPoints
-
-        state.score.value += points
-        state.score.healthyCollected += 1
-
-        state.score.currentStreak += 1
-
-        state.score.bestStreak = Math.max(
-          state.score.bestStreak,
-          state.score.currentStreak
-        )
-
-        console.log(
-          `Collected ${item.name || item.id}: +${points}`
-        )
-      }
-
-      // --------------------------------
-      // 3. Unhealthy item collision
-      // --------------------------------
-
-      else if (item.category === "unhealthy") {
-        state.game.lives = Math.max(0, state.game.lives - 1)
-
-        state.score.unhealthyHits += 1
-        state.score.currentStreak = 0
-
-        console.log(
-          `Hit ${item.name || item.id}: 1 life lost`
-        )
+        collectHealthyItem(state, item)
+      } else {
+        collectUnhealthyItem(state, item)
       }
     }
 
-    // Remove collected items so they cannot be processed twice
     state.items = remainingItems
-
-    // --------------------------------
-    // 4. Existing ring obstacle collision
-    // Temporary: removed when M2 replaces the ring system
-    // --------------------------------
-
-    for (const obstacle of state.obstacles) {
-      const obstacleX =
-        world.lanePositions[obstacle.laneIndex + 1]
-
-      const sameLane =
-        Math.abs(player.positionX - obstacleX) < 1
-
-      const closeInZ = Math.abs(obstacle.z) < 1
-
-      const lowEnough = player.y < obstacle.height
-
-      if (sameLane && closeInZ && lowEnough) {
-        console.log("Ring collision")
-        state.status = "GAME_OVER"
-        break
-      }
-    }
   }
 }
